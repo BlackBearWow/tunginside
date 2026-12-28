@@ -19,4 +19,10 @@ public class PostWriteForm {
     private String content;
     @Length(max = 20, message = "패스워드는 최대 길이가 {max}입니다")
     private String password;
+    @Length(max = 262_144, message = "본문 서식 데이터가 너무 큽니다")
+    private String richContent;
+
+    public PostWriteForm(String abbr, String title, String content, String password) {
+        this(abbr, title, content, password, null);
+    }
 }

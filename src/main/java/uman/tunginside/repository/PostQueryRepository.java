@@ -61,7 +61,7 @@ public class PostQueryRepository {
     }
 
     public Optional<PostDetailDTO> findDetailById(Long postId) {
-        return em.createQuery("select p.id, c.name, c.abbr, m.nickname, p.ipAddr, p.last_modified_ip, p.create_at, p.last_modified_at, p.title, p.content, p.post_like_count, p.post_dislike_count, p.comment_count, p.view_count from Post p join p.category c on p.id = :postId left join p.member m", PostDetailDTO.class)
+        return em.createQuery("select p.id, c.name, c.abbr, m.nickname, p.ipAddr, p.last_modified_ip, p.create_at, p.last_modified_at, p.title, p.content, p.post_like_count, p.post_dislike_count, p.comment_count, p.view_count, p.richContent from Post p join p.category c on p.id = :postId left join p.member m", PostDetailDTO.class)
                 .setParameter("postId", postId).getResultList().stream().findFirst();
     }
 }

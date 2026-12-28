@@ -25,4 +25,5 @@ public class PostDetailDTO {
     private Integer post_dislike_count;
     private Integer comment_count;
     private Integer view_count;
+    private String richContent;
 }

@@ -14,4 +14,6 @@ public class PostUpdateForm {
     private String content;
     @Length(max = 20, message = "패스워드는 최대 길이가 {max}입니다")
     private String password;
+    @Length(max = 262_144, message = "본문 서식 데이터가 너무 큽니다")
+    private String richContent;
 }

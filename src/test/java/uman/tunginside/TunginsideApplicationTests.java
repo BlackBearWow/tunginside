@@ -3,7 +3,11 @@ package uman.tunginside;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import uman.tunginside.domain.category.CategoryRegisterForm;
 import uman.tunginside.domain.comment.CommentWriteForm;
 import uman.tunginside.domain.member.MemberSignupForm;
@@ -13,14 +17,64 @@ import uman.tunginside.service.CommentService;
 import uman.tunginside.service.MemberService;
 import uman.tunginside.service.PostService;
 
+import java.util.Map;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 @ActiveProfiles("test")
 @SpringBootTest
+@AutoConfigureMockMvc
 class TunginsideApplicationTests {
 
 	@Autowired private MemberService memberService;
 	@Autowired private CategoryService categoryService;
 	@Autowired private PostService postService;
 	@Autowired private CommentService commentService;
+	@Autowired private MockMvc mockMvc;
+	@Autowired private ObjectMapper objectMapper;
+
+	@Test
+	void 게시글서식저장과수정() throws Exception {
+		Long authorId = memberService.signup(new MemberSignupForm("richauthor", "richpass", "서식작성자"));
+		categoryService.registerCategory(new CategoryRegisterForm("서식 테스트", "rich"), authorId);
+		String formatted = """
+				{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"본문","marks":[{"type":"bold"}]}]}]}
+				""".strip();
+
+		mockMvc.perform(post("/api/post").contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("abbr", "rich", "title", "제목",
+						"password", "1234", "content", "본문", "richContent", formatted))))
+				.andExpect(status().is2xxSuccessful());
+		String searchResponse = mockMvc.perform(
+						get("/api/post").param("abbr", "rich").param("page", "1").param("search", "본문"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.posts.length()").value(1))
+				.andReturn().getResponse().getContentAsString();
+		long createdId = objectMapper.readTree(searchResponse).path("posts").path(0).path("id").asLong();
+		mockMvc.perform(get("/api/post/{id}", createdId))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.richContent").value(formatted));
+
+		Long postId = postService.writePost(new PostWriteForm("rich", "기존 글", "첫 줄\n둘째 줄", "1234"),
+				null, "127.0.0.1");
+		mockMvc.perform(get("/api/post/{id}", postId))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content").value("첫 줄\n둘째 줄"))
+				.andExpect(jsonPath("$.richContent").doesNotExist());
+
+		mockMvc.perform(put("/api/post/{id}", postId).contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("title", "수정한 글", "password", "1234",
+						"content", "본문", "richContent", formatted))))
+				.andExpect(status().is2xxSuccessful());
+		mockMvc.perform(get("/api/post/{id}", postId))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content").value("본문"))
+				.andExpect(jsonPath("$.richContent").value(formatted));
+	}
 
 	@Test
 	void 전체테스트() {

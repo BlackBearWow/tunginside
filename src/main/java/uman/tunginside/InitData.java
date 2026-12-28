@@ -1,138 +1,185 @@
 package uman.tunginside;
 
-import jakarta.annotation.PostConstruct;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import uman.tunginside.domain.category.CategoryRegisterForm;
 import uman.tunginside.domain.comment.CommentWriteForm;
+import uman.tunginside.domain.member.Member;
 import uman.tunginside.domain.member.MemberSignupForm;
 import uman.tunginside.domain.post.PostWriteForm;
+import uman.tunginside.repository.CategoryRepository;
+import uman.tunginside.repository.MemberRepository;
+import uman.tunginside.repository.PostRepository;
 import uman.tunginside.service.CategoryService;
 import uman.tunginside.service.CommentService;
 import uman.tunginside.service.MemberService;
 import uman.tunginside.service.PostService;
 
-//@Component
-@Profile("!test")
-@RequiredArgsConstructor
-public class InitData {
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+@Component
+@Profile("seed & !test")
+@RequiredArgsConstructor
+@Slf4j
+public class InitData implements ApplicationRunner {
+
+    // 에펨코리아 게시판별 인기 주제와 글 유형을 참고해 작성한 예시입니다.
+    private static final List<SeedBoard> BOARDS = List.of(
+            new SeedBoard("lol", "리그오브레전드",
+                    new SeedPost("LCK 밴픽 다시 볼 때 보는 세 가지", "첫 용보다 바텀 웨이브부터 보니까 흐름이 보이더라.",
+                            "1페이즈에 바텀 조합을 먼저 공개한 쪽이 어디인지 본다.",
+                            "정글 첫 귀환과 서폿의 강가 진입 시간을 비교한다.",
+                            "오브젝트를 내줬다면 반대편에서 포탑 골드를 챙겼는지도 확인한다."),
+                    new SeedPost("코어키퍼 합방은 보스 잡기 직전이 제일 웃김", "공략대로 배치 다 해놨는데 마지막에 길을 반대로 팠음.",
+                            "한 명은 음식 만들고 두 명은 장비 챙기는데, 정작 입구를 판 사람이 제일 늦게 도착함.",
+                            "다음 합방은 보스 공략보다 지도 읽는 연습부터 하는 게 빠를 듯."),
+                    "라이브에선 놓쳤는데 바텀 귀환 기준으로 돌려보니까 이해됨."),
+            new SeedBoard("mp", "메이플스토리",
+                    new SeedPost("썬데이 메이플 앞두고 강화 순서 적어둠", "이번엔 목표를 한 부위로만 잡았습니다.",
+                            "교체할 장비랑 주문서 수량부터 확인한다.",
+                            "강화에 쓸 메소 상한을 정해두고 장비값은 따로 남긴다.",
+                            "목표 별에 도착하면 남은 부위는 다음 이벤트로 넘긴다."),
+                    new SeedPost("챌섭 일주일 차, 사냥보다 주간 보스가 재밌네", "어제 처음으로 연습 모드 안 켜고 들어갔음.",
+                            "평딜 욕심 버리고 패턴 끝날 때만 때리니까 같은 장비인데도 훨씬 안정적이더라.",
+                            "다음 주 목표는 상위 보스 도전보다 이번 주 기록을 한 번 더 내는 거."),
+                    "저도 할인 보고 부위 늘렸다가 메소 다 써서 이번엔 하나만 보려고요."),
+            new SeedBoard("df", "던전앤파이터",
+                    new SeedPost("던파 복귀했을 때 인벤 먼저 정리하는 순서", "장비를 업글하기 전에 지금 맞춰진 세트부터 확인.",
+                            "창고 장비를 꺼내서 세트 점수와 주력 캐릭터 명성을 확인한다.",
+                            "이벤트 장비는 이번 주에 실제로 돌릴 캐릭터에 몰아준다.",
+                            "상점 재화를 쓰기 전에 다음 단계에서 교체할 장비인지 본다."),
+                    new SeedPost("복귀 직업 고민하다 수련의 방만 한 시간 했음", "검신이 편할 줄 알았는데 여넨 손에 더 맞네.",
+                            "딜표 비교할 때는 별 차이 없어도 이동하고 스킬 잇는 느낌이 꽤 다르더라.",
+                            "이번에는 추천표보다 자주 접속해도 손 안 피곤한 캐릭으로 가려고."),
+                    "이벤트 교환권부터 쓰려다 멈췄는데 세트 점수 보는 게 먼저였네요."),
+            new SeedBoard("sc", "스타크래프트",
+                    new SeedPost("ASL 경기 리플레이 볼 때 체크할 장면", "교전 결과를 알고 봐도 정찰 시점은 매번 새롭다.",
+                            "첫 정찰이 상대 입구에서 무엇을 확인했는지 본다.",
+                            "멀티나 테크를 올리기 전에 확보한 시야를 체크한다.",
+                            "교전 뒤 일꾼 생산이 재개되는 시점까지 재생한다."),
+                    new SeedPost("저그전 뮤탈 막고도 테란이 가난했던 이유", "리플 다시 보니까 터렛 수보다 일꾼 이동 시간이 컸음.",
+                            "뮤탈이 화면에 들어올 때마다 본진 일꾼 전부를 빼는 습관이 있더라.",
+                            "다음 판엔 맞는 쪽만 빼고 나머지는 채취 계속해볼 예정."),
+                    "정찰 한 번 놓친 뒤에 빌드가 갈리는 게 리플에서 딱 보이더라."),
+            new SeedBoard("soop", "숲(soop)",
+                    new SeedPost("숲 합방 다시보기 찾을 때 정리하는 법", "풀영상에서 재밌었던 구간을 나중에 찾기 어려워서 메모함.",
+                            "참가자와 팀 편성 먼저 적기.",
+                            "룰 설명 끝난 시점과 첫 판 시작 구간 표시하기.",
+                            "마지막 판은 결과가 드러나지 않게 타임스탬프만 적기."),
+                    new SeedPost("숲에서 보던 게임 말고 다른 방송도 틀어봤는데", "메인 경기 끝나고 소규모 협동겜 방송으로 넘어가니 분위기가 다르더라.",
+                            "대회 중계는 채팅 반응이 한꺼번에 올라오는 맛이 있고, 협동겜은 플레이어끼리 작전 짜는 소리가 잘 들렸음.",
+                            "둘 다 챙기려니 요즘 다시보기 목록만 늘어나는 중."),
+                    "팀 편성 구간 따로 적어두는 거 좋다. 합방 중간부터 들어오면 제일 헷갈림."),
+            new SeedBoard("chzzk", "치지직",
+                    new SeedPost("치지직 합방 클립, 상황 설명 붙여서 올리면 좋은 점", "15초짜리만 보면 왜 터졌는지 모를 때가 많더라.",
+                            "직전 라운드에서 무슨 역할이었는지 한 줄만 덧붙인다.",
+                            "클립 시작은 놀라는 순간보다 한 박자 앞을 잡는다.",
+                            "플레이 결과를 제목에 넣는 건 마지막 라운드만 피한다."),
+                    new SeedPost("데바데 합방은 마지막 탈출구에서 꼭 사고가 남", "한 명만 나가면 되는 줄 알다가 다 같이 돌아감.",
+                            "보이스에선 구하러 온다고 했는데 둘 다 반대편 출구로 간 게 웃음 포인트였음.",
+                            "하이라이트 보고 왔다가 풀영상까지 다시 돌려봤다."),
+                    "앞 상황 한 줄 있었으면 채팅 반응 보고 왜 웃는지 바로 알았을 듯."),
+            new SeedBoard("movietv", "영화/TV",
+                    new SeedPost("스포 없이 영화 후기 쓸 때 자주 쓰는 기준", "줄거리 설명 안 해도 어떤 영화인지 전달할 수 있더라.",
+                            "초반 리듬과 사운드가 어떤지 먼저 적는다.",
+                            "좋았던 연기를 설명할 때 장면의 결과는 숨긴다.",
+                            "극장에서 볼지 집에서 볼지 취향 기준으로 추천한다."),
+                    new SeedPost("영화 보고 한줄평부터 찾아보는 버릇 생김", "같은 장면 보고 완전히 반대 평가한 사람들 글이 제일 재밌다.",
+                            "나는 후반에 속도가 느려지는 게 좋았는데 친구는 딱 그 지점에서 아쉽다고 하더라.",
+                            "이번엔 평점보다 각자 어디서 집중이 풀렸는지 물어보려고."),
+                    "배우 이름하고 톤만 말해줘도 볼지 말지 고르기는 충분하더라."),
+            new SeedBoard("mgame", "모바일게임",
+                    new SeedPost("픽업 전에 천장 계산 다시 해봤음", "캐릭터 명함을 우선하고 무기 배너는 따로 계산.",
+                            "지금 가진 재화에서 교환권까지 합쳐 실제 뽑기 수를 적는다.",
+                            "이월되는 스택과 확정 상태는 배너 종류별로 확인한다.",
+                            "다음 픽업에도 쓸 재화를 남길지 뽑기 전에 정한다."),
+                    new SeedPost("명조 처음 켰는데 탐험만 하다 메인퀘 놓침", "자꾸 화면 구석에 상자가 보여서 한 발자국씩 새는 중.",
+                            "튜토리얼에서 배운 이동기로 올라갈 수 있는 데가 생각보다 많더라.",
+                            "오늘은 스토리 밀고, 보이는 상자는 지도에만 찍어둘 생각임. 아마도."),
+                    "캐릭터랑 무기 보유권종이 달라서 따로 적는 게 제일 편했어요."),
+            new SeedBoard("lostark", "로스트아크",
+                    new SeedPost("로아 복귀 첫 주 레이드 정리 순서", "숙제 다 빼려다가 정작 새 레이드 연습할 시간이 없었음.",
+                            "본캐에서 해보고 싶은 레이드 한 곳을 먼저 정한다.",
+                            "기믹은 싱글이나 트라이에서 익힌 다음 파티를 구한다.",
+                            "부캐는 시간이 남으면 돌리고 나머지는 다음 주로 넘긴다."),
+                    new SeedPost("모코코 트라이 갔는데 브리핑 덕분에 살았다", "두 번째 기믹에서 내 자리가 어딘지 자꾸 잊어버렸음.",
+                            "파티장이 시작 전에 순서랑 이동 방향을 짧게 맞춰줘서 다음 판부터는 손이 덜 꼬이더라.",
+                            "클리어 못 해도 다음 판에 내가 뭘 고칠지 아는 게 훨씬 좋았음."),
+                    "복귀 첫 주엔 배럭까지 안 돌려도 된다는 말이 제일 도움 됐습니다.")
+    );
+
+    private final MemberRepository memberRepository;
+    private final CategoryRepository categoryRepository;
+    private final PostRepository postRepository;
     private final MemberService memberService;
     private final CategoryService categoryService;
     private final PostService postService;
     private final CommentService commentService;
+    private final ObjectMapper objectMapper;
 
-    @PostConstruct
-    public void init() {
-        Long member_id = memberService.signup(new MemberSignupForm("admin", "admin1", "관리자"));
-        memberService.makeAdmin(member_id);
-        Long member_id2 = memberService.signup(new MemberSignupForm("guest", "guest1", "떠돌이"));
-        Long member_id3 = memberService.signup(new MemberSignupForm("qwer", "qwer1", "히나"));
-        Long member_id4 = memberService.signup(new MemberSignupForm("asdf", "asdf1", "뭉탱이"));
-
-        Long categoryIdLol = categoryService.registerCategory(new CategoryRegisterForm("리그오브레전드", "lol"), member_id);
-        Long categoryIdMp = categoryService.registerCategory(new CategoryRegisterForm("메이플스토리", "mp"), member_id);
-        Long categoryIdDf = categoryService.registerCategory(new CategoryRegisterForm("던전앤파이터", "df"), member_id);
-        Long categoryIdSc = categoryService.registerCategory(new CategoryRegisterForm("스타크래프트", "sc"), member_id);
-        Long categoryIdSoop = categoryService.registerCategory(new CategoryRegisterForm("숲(soop)", "soop"), member_id);
-        Long categoryIdChzzk = categoryService.registerCategory(new CategoryRegisterForm("치지직", "chzzk"), member_id);
-        Long categoryIdMovieTv = categoryService.registerCategory(new CategoryRegisterForm("영화/TV", "movietv"), member_id);
-        Long categoryIdMGame = categoryService.registerCategory(new CategoryRegisterForm("모바일게임", "mgame"), member_id);
-        Long categoryIdLostark = categoryService.registerCategory(new CategoryRegisterForm("로스트아크", "lostark"), member_id);
-
-        Long postId = postService.writePost(new PostWriteForm("lol", "여러분 제가 오늘 어이없는 일을 겪었는데요", "여러분 제가 오늘 어이없는 일을 겪었는데요...\n" +
-                "원래 탕후루란게 제철이고 수요많은 과일들로 만드는거 아닌가요...?\n" +
-                "오늘 탕후루 가게에 갔는데\n" +
-                "글쎄 대상혁 탕후루가 없다는거에요...\n" +
-                "대상혁만큼 제철인게 어디 있다고...\n" +
-                "심지어 계절도 안타서 항상 제철일텐데...\n" +
-                "속상한 마음에 댓글에라도 남겨봐요...\n", ""), member_id, "127.0.0.1");
-
-        postId = postService.writePost(new PostWriteForm("lol", "어제 페이커 카페에 갔습니다", "어제 페이커 카페에 갔습니다\n" +
-                "페이커 카페가 열린 건 아니고요\n" +
-                "그냥 카페에서 페이커 생각을 했습니다\n" +
-                "사실 카페에 간 건 아니고요\n" +
-                "그냥 집에서 커피를 마셨습니다.\n" +
-                "사실 커피도 안 마셨습니다\n" +
-                "그냥 페이커 상태입니다", ""), member_id, "127.0.0.1");
-        Long commentId = commentService.writeComment(postId, new CommentWriteForm("", "ㄷㄷ", null), member_id2, "");
-
-        postId = postService.writePost(new PostWriteForm("mp", "다 해줬잖아 (신창섭)", "리부트 정상화 해줬잖아\n" +
-                "본서버 완화도 해줬잖아\n" +
-                "컨텐츠 출시도 해줬잖아\n" +
-                "씨발 다! 그냥 다 해줬잖아\n" +
-                "리부트 정상화 해줬잖아\n" +
-                "본서버 완화도 해줬잖아\n" +
-                "컨텐츠 출시도 해줬잖아\n" +
-                "씨발 다! 그냥 다 해줬잖아\n" +
-                "메벤남 이 씹새끼들\n" +
-                "돈 열심히 쓰는줄 알았더니\n" +
-                "대부분 전투력 5000만 플마\n" +
-                "이런놈들 믿고 해달란거 다 해준\n" +
-                "내가 병신이지 병신이야\n" +
-                "아니지 나는 정상화의 신\n" +
-                "아직 남아있는 최후의 수단이 있지\n" +
-                "리부트 최종뎀 정상화\n" +
-                "공격력 마력 체력 마나까지 정상화\n" +
-                "(이제 돈 열심히 써줄거지?)", ""), member_id, "127.0.0.1");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("", "신창섭", null), member_id2, "");
-
-        postId = postService.writePost(new PostWriteForm("mp", "팡이요", "메이플에 돈 얼마나 씀?", "1234"), null, "192.168.0.102");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "40억 넘는거로 아는데", null), null, "192.168.0.103");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "그형님은 결혼 언제하누", commentId), null, "192.168.0.104");
-
-        postId = postService.writePost(new PostWriteForm("df", "던파 뉴비 직업 추천좀요", "제곧내", "1234"), null, "192.168.0.102");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "그건 너가 알아서 알아보시고~", null), null, "192.168.0.104");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "좀 알려줘라", commentId), null, "192.168.0.102");
-
-        postId = postService.writePost(new PostWriteForm("sc", "님들 공격키 새끼손가락으로 누름 4번째 손가락으로 누름?", "나는 새끼손가락", "1234"), null, "192.168.0.104");
-        postService.postLike(postId, null, "192.168.0.211");
-        postService.postLike(postId, null, "192.168.0.212");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "나도 새끼손가락으로 누른다", null), null, "192.168.0.110");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "아니 어떻게 새끼손가락으로 누르냐? 당연히 4번째 손가락이지", commentId), null, "192.168.0.111");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "롤도 qwer 새끼손가락부터 시작하는게 정석인데 스타도 당연히 새끼손가락이지\n" +
-                "이놈 키설정 못하던 시대에 적응해버린거같은데?", commentId), null, "192.168.0.112");
-
-        postId = postService.writePost(new PostWriteForm("sc", "테사기 진짜", "테혼 진짜 테사기 못이겨먹겠네\n" +
-                "테란으로 종변한다 더러워서", "1234"), null, "192.168.0.105");
-        postId = postService.writePost(new PostWriteForm("soop", "ㅊㄱㅇ", "철구업", "1234"), null, "192.168.0.106");
-
-        postId = postService.writePost(new PostWriteForm("soop", "ㅂㅈㅇ", "봉준업", "1234"), null, "192.168.0.106");
-
-        postId = postService.writePost(new PostWriteForm("chzzk", "유니유니가", "텐미리임?", "1234"), null, "192.168.0.107");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "이걸 이제앎?", null), null, "192.168.0.113");
-
-        postId = postService.writePost(new PostWriteForm("chzzk", "따효니 활협전 하는거", "한글 정발 나옴?\n" +
-                "왜 요즘 스트리머들 활협전하는거 다시 보이냐", "1234"), null, "192.168.0.108");
-        postService.postLike(postId, null, "192.168.0.211");
-
-        postId = postService.writePost(new PostWriteForm("sc", "김택용 공지", "운동하러왔습니다", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "기뉴다 공지", "오늘은 재욱이가 츠캄...", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "씨나인) 늑대 잡는", "암냠냠", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "택신) 왜냐맨 이새끼도", "말은 갓티어", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "택신) 아루미 그래도 지동원", "한테 다 말하면 어떡합니까", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "뉴캐슬)", "붓바이 키경호", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "[뉴캐슬] 끝장전 이기고", "좋아죽는 백갑", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "???: 고개를 들어라 김윤환", "그리고 이경민", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "츠캄) 지원ㅇ원 올킬 토마토 반응", "ㄷㄷㄷ", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "케이대) 내가먼지 - 오버드라이브", "썬라이트 옐로 오버 드라이브!", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("sc", "[YB]오메킴 - 2월4일공지", "이따뵙겠습니다", null), member_id2, "192.168.0.107");
-        commentId = commentService.writeComment(postId, new CommentWriteForm("1234", "이걸 이제앎?", null), member_id2, "192.168.0.113");
-
-        postId = postService.writePost(new PostWriteForm("lostark", "ㅇㅂ)눈가루", "스포트라이트에서 딜하는건 ㅅㅂ ㅋㅋㅋㅋㅋ", null), member_id3, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("lostark", "악세 뭔가뭔가네", "현생때문에 당분간 본캐만 하려고 배럭들 다 정리했는데 \n" +
-                "\n" +
-                "상중에서 상상 올리려고 보고있는데 상상 매물이 진짜 최악이네 맘에 드는게 없다.. ", "1234"), null, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("lostark", "님들 모코코 탈 포장 뜯은거 딴 직업엔 못보내죠...?", "방법 절대 없죠?\n" +
-                "\n" +
-                "크아아아아악", null), member_id4, "192.168.0.107");
-        postId = postService.writePost(new PostWriteForm("lostark", "아직도 신규진입하는 뉴비 생각보다 많은거같음", "원래 이정도 비수기되면 지역챗에\n" +
-                "\n" +
-                "\"겜망했네(원대렙 320 본캐렙 1680)\"\n" +
-                "\n" +
-                "\"ㅈ재학이 그렇죠뭐(원대렙 280 본캐렙 1690)\"\n" +
-                "\n" +
-                "이런놈들밖에없어야하는데 아직도 질문글올라옴.", null), member_id3, "192.168.0.107");
+    @Override
+    @Transactional(rollbackFor = JsonProcessingException.class)
+    public void run(ApplicationArguments args) throws JsonProcessingException {
+        Long author = findOrCreateMember("demo_posts", "예시 게시글");
+        Long commenter = findOrCreateMember("demo_comments", "예시 댓글");
+        int postsAdded = 0;
+        for (SeedBoard board : BOARDS) {
+            if (!categoryRepository.existsByAbbr(board.abbr())) {
+                categoryService.registerCategory(new CategoryRegisterForm(board.name(), board.abbr()), author);
+            }
+            if (!postRepository.existsByCategory_AbbrAndMember_IdAndTitle(board.abbr(), author, board.guide().title())) {
+                Long postId = writePost(board.abbr(), board.guide(), author, true);
+                commentService.writeComment(postId, new CommentWriteForm(null, board.comment(), null), commenter, null);
+                postsAdded++;
+            }
+            if (!postRepository.existsByCategory_AbbrAndMember_IdAndTitle(board.abbr(), author, board.discussion().title())) {
+                writePost(board.abbr(), board.discussion(), author, false);
+                postsAdded++;
+            }
+        }
+        log.info("Demo posts inserted: {} across {} boards", postsAdded, BOARDS.size());
     }
+
+    private Long findOrCreateMember(String userid, String nickname) {
+        return memberRepository.findByUserid(userid).map(Member::getId)
+                .orElseGet(() -> memberService.signup(new MemberSignupForm(userid, UUID.randomUUID().toString(), nickname)));
+    }
+
+    private Long writePost(String abbr, SeedPost post, Long author, boolean checklist) throws JsonProcessingException {
+        String content = post.lead() + "\n" + String.join("\n", post.paragraphs());
+        var style = Map.of("color", checklist ? "#2563eb" : "#15803d", "fontSize", "20px");
+        var lead = Map.of("type", "text", "text", post.lead(),
+                "marks", List.of(Map.of("type", "bold"), Map.of("type", "textStyle", "attrs", style)));
+        List<Map<String, Object>> nodes = new ArrayList<>();
+        nodes.add(Map.of("type", "paragraph", "content", List.of(lead)));
+        var paragraphs = Arrays.stream(post.paragraphs()).map(InitData::paragraph).toList();
+        if (checklist) {
+            var items = paragraphs.stream()
+                    .map(paragraph -> Map.of("type", "listItem", "content", List.of(paragraph))).toList();
+            nodes.add(Map.of("type", "bulletList", "content", items));
+        } else {
+            nodes.addAll(paragraphs);
+        }
+        String richContent = objectMapper.writeValueAsString(Map.of("type", "doc", "content", nodes));
+        return postService.writePost(new PostWriteForm(abbr, post.title(), content, null, richContent), author, null);
+    }
+
+    private static Map<String, Object> paragraph(String text) {
+        return Map.of("type", "paragraph", "content", List.of(Map.of("type", "text", "text", text)));
+    }
+
+    private record SeedBoard(String abbr, String name, SeedPost guide, SeedPost discussion, String comment) {}
+
+    private record SeedPost(String title, String lead, String... paragraphs) {}
 }

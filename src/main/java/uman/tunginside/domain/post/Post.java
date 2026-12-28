@@ -43,6 +43,8 @@ public class Post {
     private String title;
     @NotNull @Length(max = 1000)
     private String content;
+    @Column(name = "rich_content", columnDefinition = "text")
+    private String richContent;
     @NotNull @ColumnDefault("0")
     private Integer post_like_count;
     @NotNull @ColumnDefault("0")
@@ -68,6 +70,7 @@ public class Post {
         this.create_at = LocalDateTime.now();
         this.title = postWriteForm.getTitle();
         this.content = postWriteForm.getContent();
+        this.richContent = postWriteForm.getRichContent();
         this.post_like_count = 0;
         this.post_dislike_count = 0;
         this.comment_count = 0;
@@ -81,6 +84,7 @@ public class Post {
                 (this.password != null && this.password.equals(postUpdateForm.getPassword())) ) {
             this.title = postUpdateForm.getTitle();
             this.content = postUpdateForm.getContent();
+            this.richContent = postUpdateForm.getRichContent();
             this.last_modified_ip = ip_addr;
             this.last_modified_at = LocalDateTime.now();
         }
